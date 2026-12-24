@@ -106,6 +106,9 @@ body.touch #cruiseBtn{left:calc(12px + env(safe-area-inset-left));bottom:calc(10
 #home{flex-direction:column;bottom:12%}#home button,body.touch #home button{width:min(320px,86%);padding:14px;font-size:22px}
 body.home #info{left:0;right:0;top:12%;text-align:center}body.home #info h1{font-size:clamp(48px,13vw,120px);text-shadow:0 4px 18px rgba(0,0,0,.45)}body.home #help{display:none}
 #pause.settings::before{content:'Settings'}
+#hornBtn{position:fixed;left:16px;bottom:72px;touch-action:none;user-select:none;-webkit-user-select:none}#hornBtn[hidden]{display:none}
+body.touch #hornBtn{left:calc(12px + env(safe-area-inset-left));bottom:calc(156px + env(safe-area-inset-bottom))}
+@media(orientation:portrait){body.touch #hornBtn{bottom:calc(230px + env(safe-area-inset-bottom))}}
 </style>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@1,700;1,800&display=swap">
 </head>
@@ -119,7 +122,7 @@ body.home #info{left:0;right:0;top:12%;text-align:center}body.home #info h1{font
 <div id="paint" hidden><div id="paints">Paint </div><div id="stripes">Stripes </div></div>
 <div id="pause" class="menu" hidden><button id="resume">Keep driving</button><button id="photoMenu">Photo mode</button><button id="back">Back to the road</button><button id="change">Choose another car</button><button id="animals1">Animals</button><button id="wheel1">Wheel setup</button><button id="perf1">Performance mode: Off</button><button id="keys2">Controls</button><button id="radio">Radio: Off</button><button id="gears">Gears: Automatic</button><button id="fuelBtn">Fuel: On</button><button id="sound" class="snd">Sound: On</button><button id="settingsBack" hidden>Back</button></div>
 <div id="controls" class="menu" hidden></div>
-<div id="crash" class="menu" hidden><p>Your car is totalled!</p><button id="restart">Restart the car</button></div><button id="pauseBtn" hidden>Pause</button><div id="fuel" hidden></div><div id="studio" hidden><div id="photoPad"></div><p>Drag to look around. Scroll or pinch to zoom. WASD or two fingers to move</p><div id="studioBar"><button id="snap">Take photo</button> <button id="donePhoto">Back to driving</button></div></div><div id="album" hidden><img id="shot" alt="Your photo"><p id="discovery"></p><p>On a phone you can also press and hold the picture to save it</p><div><button id="savePhoto">Save photo</button> <button id="closePhoto">Take another</button></div></div><div id="touch" hidden><button id="tl">Left</button><button id="tr">Right</button><button id="tb">Brake</button><button id="tg">Go</button><button id="tu">Gear +</button><button id="td">Gear −</button></div><button id="radioBtn" hidden>Radio: Off</button><button id="cruiseBtn" hidden>Cruise: Off</button><button id="viewBtn" hidden>Change view</button><canvas id="gauge" width="340" height="150" hidden></canvas>
+<div id="crash" class="menu" hidden><p>Your car is totalled!</p><button id="restart">Restart the car</button></div><button id="pauseBtn" hidden>Pause</button><button id="hornBtn" hidden>Horn (H)</button><div id="fuel" hidden></div><div id="studio" hidden><div id="photoPad"></div><p>Drag to look around. Scroll or pinch to zoom. WASD or two fingers to move</p><div id="studioBar"><button id="snap">Take photo</button> <button id="donePhoto">Back to driving</button></div></div><div id="album" hidden><img id="shot" alt="Your photo"><p id="discovery"></p><p>On a phone you can also press and hold the picture to save it</p><div><button id="savePhoto">Save photo</button> <button id="closePhoto">Take another</button></div></div><div id="touch" hidden><button id="tl">Left</button><button id="tr">Right</button><button id="tb">Brake</button><button id="tg">Go</button><button id="tu">Gear +</button><button id="td">Gear −</button></div><button id="radioBtn" hidden>Radio: Off</button><button id="cruiseBtn" hidden>Cruise: Off</button><button id="viewBtn" hidden>Change view</button><canvas id="gauge" width="340" height="150" hidden></canvas>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 if(!window.THREE){document.getElementById('help').textContent='The 3D library did not load. Check your internet connection and refresh.';throw new Error('no three')}
@@ -1095,6 +1098,18 @@ function startSound(){
   snd.surf=ac.createBiquadFilter();snd.surf.type='lowpass';noise.connect(snd.surf);snd.surf.connect(snd.sea);
 }
 addEventListener('pointerdown',startSound);addEventListener('keydown',startSound);
+// Car horn: two notes that sound for as long as H or the Horn button is held
+let hornHeld=false, honking=null;
+function horn(on){
+  if(on&&!honking){
+    startSound();if(!snd)return;
+    const ac=snd.master.context, gain=ac.createGain();gain.gain.value=.12;gain.connect(snd.master);
+    const notes=[410,515].map(f=>{const o=ac.createOscillator();o.type='square';o.frequency.value=f;o.connect(gain);o.start();return o});
+    honking={notes,gain};
+  }else if(!on&&honking){
+    for(const o of honking.notes)o.stop();honking.gain.disconnect();honking=null;
+  }
+}
 function tone(f,end,len,vol,when=0){
   const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+when;
   o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(end,t+len);
@@ -1404,6 +1419,7 @@ function setMode(m){
   $('settingsBack').hidden=m!=='settings';
   if(m!=='home'&&m!=='settings'){passer.visible=false;passAt=null;passWait=2;$('fade').style.transition='none';$('fade').style.opacity=0}$('paint').hidden=true;fitted=null;$('pause').classList.remove('arrived');$('crash').hidden=m!=='crashed';$('pauseBtn').hidden=m!=='drive';
   $('help').textContent=m==='garage'?'Choose your car, then drive.':'';
+  $('hornBtn').hidden=m!=='drive';hornHeld=false;
   $('viewBtn').hidden=$('radioBtn').hidden=$('cruiseBtn').hidden=m!=='drive';$('gauge').hidden=m!=='drive';$('studio').hidden=m!=='photo';applyView();$('name').textContent=names[pick]+' · '+CAR_KMH[pick]+' km/h';
   if(document.activeElement)document.activeElement.blur();
   showFuel();
@@ -1555,6 +1571,8 @@ $('perf1').onclick=()=>{
   try{localStorage.setItem('sundayPerf',perf?'1':'0')}catch(e){}
   applyPerf();
 };
+$('hornBtn').onpointerdown=e=>{e.preventDefault();hornHeld=true};
+for(const n of ['pointerup','pointercancel','pointerleave'])$('hornBtn').addEventListener(n,()=>hornHeld=false);
 function takePhoto(){
   placeShot();drawMirrors();renderer.render(scene,camera);
   discover();
@@ -1912,6 +1930,7 @@ function frame(now){
   const dt=Math.min((now-last)/1000,0.05);last=now;
   controller();
   if(mode==='drive')drive(dt);
+  horn(mode==='drive'&&!!(hornHeld||keys.KeyH));
   if(mode==='garage'){
     const z=cars[pick].position.z;
     camera.position.set(-3,4.5,z);camera.lookAt(-15,0.8,z);
