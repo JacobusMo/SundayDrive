@@ -139,6 +139,18 @@ const lite=matchMedia('(pointer: coarse)').matches||(navigator.hardwareConcurren
 let sharp=Math.min(devicePixelRatio,2), tick=0;
 let perf=false;try{perf=localStorage.getItem('sundayPerf')==='1'}catch(e){}   // Performance mode
 renderer.setPixelRatio(sharp);
+// auto detail: trade a little sharpness for smoothness only while frames are slow
+let detail=1, slowSum=0, slowN=0, goodRuns=0, built=false;
+const ratio=()=>(perf?Math.min(devicePixelRatio,.75):sharp)*detail;
+function autoGear(ms){
+  if(ms>250)return;                         // window was hidden or paused
+  slowSum+=ms;slowN++;
+  if(slowSum<1000)return;
+  const avg=slowSum/slowN, old=detail;slowSum=slowN=0;
+  if(avg>22){detail=Math.max(.5,detail*.85);goodRuns=0}
+  else if(avg<18&&++goodRuns>=4){detail=Math.min(1,detail*1.08);goodRuns=0}
+  if(detail!==old)renderer.setPixelRatio(ratio());
+}
 document.body.appendChild(renderer.domElement);
 renderer.domElement.addEventListener?.('webglcontextlost',e=>{
   e.preventDefault();
@@ -771,7 +783,7 @@ function clearChunks(){stationCache.clear();shores.clear();farms.clear();[...chu
 function stream(z,max=99){
   const a=Math.floor((z-100)/100), b=Math.floor((z+(perf?230:310))/100);
   for(const n of [...chunks.keys()])if(n<a||n>b)drop(n);
-  for(let n=a;n<=b;n++)if(!chunks.has(n)&&max-->0)chunks.set(n,makeChunk(n));
+  for(let n=a;n<=b;n++)if(!chunks.has(n)&&max-->0){chunks.set(n,makeChunk(n));built=true}
 }
 const sea=new THREE.Mesh(new THREE.PlaneGeometry(900,900),mat(0x4f9bb5));sea.rotation.x=-Math.PI/2;sea.position.y=-50;scene.add(sea);
 // Waves: foam ridges that roll in and break along the shoreline
@@ -1474,7 +1486,7 @@ function garage(){MARKS.forEach(m=>m.seen=false);trip=0;arrived=false;bounds=[0]
 // Phones and tablets get on-screen buttons
 function phone(){
   if(document.body.classList.contains('touch'))return;
-  document.body.classList.add('touch');sharp=Math.min(sharp,1.5);renderer.setPixelRatio(perf?Math.min(devicePixelRatio,.75):sharp);resize();
+  document.body.classList.add('touch');sharp=Math.min(sharp,1.5);renderer.setPixelRatio(ratio());resize();
 }
 if(matchMedia('(pointer: coarse)').matches||/Android|iPhone|iPad|Mobi/i.test(navigator.userAgent))phone();
 addEventListener('touchstart',phone,{passive:true});
@@ -1561,7 +1573,7 @@ function showAnimals(){
 $('animals1').onclick=()=>{document.activeElement.blur();showAnimals()};
 $('closeAnimals').onclick=()=>$('animals').hidden=true;
 function applyPerf(){
-  renderer.setPixelRatio(perf?Math.min(devicePixelRatio,.75):sharp);resize();
+  renderer.setPixelRatio(ratio());resize();
   scene.fog.near=perf?50:75;scene.fog.far=perf?210:300;
   $('perf1').textContent='Performance mode: '+(perf?'On':'Off');
   clearChunks();stream(car.position.z);   // rebuild the road with more or less detail
@@ -1923,6 +1935,7 @@ function frame(now){
   if(tick===0&&perf)applyPerf();
   if(now-last<11){requestAnimationFrame(frame);return}
   tick++;
+  autoGear(now-last);
   // don't draw the garage and parked cars once they are far behind
   const near=car.position.z<600;
   garageParts.forEach(o=>o.visible=near);
@@ -1950,7 +1963,8 @@ function frame(now){
   if(mode==='photo'){if($('album').hidden)photoKeys(dt);placeShot()}
   farmLife(mode==='paused'||mode==='photo'?0:dt);
   sky();sounds(dt);landmarks(dt);
-  if(tick%(perf?12:3)===0)drawMirrors();
+  if(!built&&tick%(perf||detail<.8?12:3)===0)drawMirrors();   // never on a frame that also built road
+  built=false;
   camera.getWorldDirection(facing);
   const flatLen=Math.hypot(facing.x,facing.z)||1;
   for(const [n,g] of chunks){
